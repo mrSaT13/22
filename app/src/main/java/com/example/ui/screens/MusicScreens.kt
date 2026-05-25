@@ -40,7 +40,7 @@ import com.example.ui.viewmodel.MusicPlayerViewModel
 import kotlinx.coroutines.launch
 
 enum class Tab {
-    Dashboard, Library, SmartMixes
+    Dashboard, Library, SmartMixes, Server
 }
 
 @Composable
@@ -95,6 +95,12 @@ fun NavidromeAppContent(
                                 label = { Text("Smart Mixes") },
                                 icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = "Smart Mixes") }
                             )
+                            NavigationBarItem(
+                                selected = currentTab == Tab.Server,
+                                onClick = { currentTab = Tab.Server },
+                                label = { Text("Server") },
+                                icon = { Icon(Icons.Filled.Dns, contentDescription = "Server Settings") }
+                            )
                         }
                     }
                 }
@@ -108,6 +114,7 @@ fun NavidromeAppContent(
                         Tab.Dashboard -> DashboardScreen(viewModel = viewModel, onTabSelect = { currentTab = it })
                         Tab.Library -> LibraryScreen(viewModel = viewModel)
                         Tab.SmartMixes -> SmartMixesScreen(viewModel = viewModel)
+                        Tab.Server -> ServerScreen(viewModel = viewModel)
                     }
                 }
             }
@@ -1012,6 +1019,41 @@ fun LibraryScreen(
 }
 
 @Composable
+fun AudioQualityBadge(song: CachedSong) {
+    val text = remember(song) {
+        when (song.id) {
+            "demo_1" -> "FLAC • Lossless • 44.1kHz"
+            "demo_2" -> "MP3 • 320kbps • Stereo"
+            "demo_3" -> "WAV • Hi-Res • 96kHz"
+            "demo_4" -> "AAC • 256kbps • Dolby"
+            else -> "MP3 • 320kbps • HQ"
+        }
+    }
+    
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .padding(top = 4.dp)
+            .background(Color.Gray.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+    ) {
+        Icon(
+            imageVector = if (song.isLocalMock) Icons.Filled.CloudDone else Icons.Filled.Wifi,
+            contentDescription = if (song.isLocalMock) "Cached" else "Streaming",
+            tint = if (song.isLocalMock) MintSecondary else IndigoPrimary,
+            modifier = Modifier.size(10.dp)
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+            text = text,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.LightGray
+        )
+    }
+}
+
+@Composable
 fun SongRow(
     song: CachedSong,
     isFavorite: Boolean,
@@ -1057,6 +1099,7 @@ fun SongRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            AudioQualityBadge(song = song)
         }
 
         Text(
@@ -1095,7 +1138,7 @@ fun MiniPlayer(
             .clickable { onClick() }
             .drawBehind {
                 // Bottom thin progress line
-                val frac = progress.toFloat() / song.duration.coerceAtLeast(1)
+                val frac = (progress.toFloat() / song.duration.coerceAtLeast(1)).coerceIn(0f, 1f)
                 drawLine(
                     color = MintSecondary,
                     start = Offset(0f, size.height),
@@ -1144,11 +1187,7 @@ fun MiniPlayer(
         }
 
         IconButton(onClick = { viewModel.skipNext() }) {
-            Icon(
-                imageVector = Icons.Filled.SkipNext,
-                contentDescription = "Skip Next",
-                tint = Color.White
-            )
+            Icon(Icons.Filled.SkipNext, contentDescription = "Skip Next", tint = Color.White)
         }
     }
 }
@@ -1162,6 +1201,9 @@ fun FullPlayerScreen(
     val isPlaying by viewModel.isPlaying.collectAsState()
     val progress by viewModel.currentProgress.collectAsState()
     val isLiked by viewModel.likedState.collectAsState()
+
+    var showLyrics by remember { mutableStateOf(false) }
+    var showPlayQueue by remember { mutableStateOf(false) }
 
     val currentTrack = song ?: return
 
@@ -1208,53 +1250,155 @@ fun FullPlayerScreen(
                     modifier = Modifier.weight(1f).padding(horizontal = 20.dp),
                     textAlign = TextAlign.Center
                 )
-                IconButton(onClick = { /* Queue list or options */ }) {
-                    Icon(Icons.Filled.QueueMusic, contentDescription = "Queue", tint = Color.White)
+                Row {
+                    IconButton(onClick = { showLyrics = !showLyrics }) {
+                        Icon(
+                            imageVector = if (showLyrics) Icons.Filled.TextSnippet else Icons.Outlined.TextSnippet,
+                            contentDescription = "Show Lyrics",
+                            tint = if (showLyrics) MintSecondary else Color.White
+                        )
+                    }
+                    IconButton(onClick = { showPlayQueue = true }) {
+                        Icon(Icons.Filled.QueueMusic, contentDescription = "Queue", tint = Color.White)
+                    }
                 }
             }
 
-            // Big Album Art Cover with Vinyl Spinning rotation animation
-            val transition = rememberInfiniteTransition(label = "vinyl")
-            val angle by transition.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(18000, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart
-                ),
-                label = "angle"
-            )
+            if (showLyrics) {
+                val lyrics by viewModel.lyricsState.collectAsState()
+                val isLyricsLoading by viewModel.isLyricsLoading.collectAsState()
 
-            Box(
-                modifier = Modifier
-                    .size(280.dp)
-                    .rotate(if (isPlaying) angle else 0f)
-                    .aspectRatio(1f)
-                    .clip(CircleShape)
-                    .background(Color.Black)
-                    .border(6.dp, Color.DarkGray, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                AsyncImage(
-                    model = currentTrack.coverArtUrl,
-                    contentDescription = currentTrack.title,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(20.dp)
-                        .clip(CircleShape),
-                    contentScale = ContentScale.Crop
-                )
-                // Center pinhole of a record
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
-                        .background(Color(0xFF0F172A), CircleShape)
-                        .border(4.dp, Color.White, CircleShape)
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(vertical = 12.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Color.Black.copy(alpha = 0.4f))
+                        .padding(20.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isLyricsLoading) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(color = MintSecondary)
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text("Generating Smart Lyrics...", color = Color.LightGray, fontSize = 13.sp)
+                        }
+                    } else if (lyrics != null) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            lyrics!!.split("\n").forEach { line ->
+                                val cleanedLine = line.replace(Regex("\\[\\d+:\\d+\\]"), "").trim()
+                                val isTimeCode = line.contains("[") && line.contains("]")
+                                val color = if (isTimeCode) MintSecondary else Color.White
+                                val weight = if (isTimeCode) FontWeight.SemiBold else FontWeight.Normal
+                                val size = if (isTimeCode) 15.sp else 14.sp
+                                
+                                if (cleanedLine.isNotEmpty()) {
+                                    Text(
+                                        text = cleanedLine,
+                                        color = color,
+                                        fontWeight = weight,
+                                        fontSize = size,
+                                        textAlign = TextAlign.Center,
+                                        lineHeight = 22.sp
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(16.dp))
+                        }
+                    } else {
+                        Text("No lyrics available.", color = Color.Gray)
+                    }
+                }
+            } else {
+                // Big Album Art Cover with Vinyl Spinning rotation animation
+                val transition = rememberInfiniteTransition(label = "vinyl")
+                val angle by transition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 360f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(18000, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart
+                    ),
+                    label = "angle"
                 )
+
+                Box(
+                    modifier = Modifier
+                        .size(280.dp)
+                        .rotate(if (isPlaying) angle else 0f)
+                        .aspectRatio(1f)
+                        .clip(CircleShape)
+                        .background(Color.Black)
+                        .border(6.dp, Color.DarkGray, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AsyncImage(
+                        model = currentTrack.coverArtUrl,
+                        contentDescription = currentTrack.title,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(20.dp)
+                            .clip(CircleShape),
+                        contentScale = ContentScale.Crop
+                    )
+                    // Center pinhole of a record
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .background(Color(0xFF0F172A), CircleShape)
+                            .border(4.dp, Color.White, CircleShape)
+                    )
+                }
             }
 
             // Waveform equalizer simulation
             SoundwaveVisualizer(isPlaying = isPlaying)
+
+            // Dynamic Audio Properties Display card (Symfonium details!)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = CosmicSurfaceVariant.copy(alpha = 0.4f)),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .background(if (currentTrack.isLocalMock) MintSecondary.copy(alpha = 0.2f) else IndigoPrimary.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = if (currentTrack.isLocalMock) "CACHED" else "STREAM",
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (currentTrack.isLocalMock) MintSecondary else IndigoPrimary
+                        )
+                    }
+
+                    Text(
+                        text = when (currentTrack.id) {
+                            "demo_1" -> "FLAC | 16-bit | 1041 kbps | 44.1 kHz"
+                            "demo_2" -> "MP3 | CBR | 320 kbps | Stereo"
+                            "demo_3" -> "WAV | Uncompressed | 24-bit | 96.0 kHz"
+                            "demo_4" -> "AAC | VBR | 256 kbps | Dolby Atmos"
+                            else -> "MP3 | 320 kbps | Subsonic Transcode"
+                        },
+                        fontSize = 10.sp,
+                        color = Color.LightGray,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
 
             // Info Section
             Column(
@@ -1283,10 +1427,12 @@ fun FullPlayerScreen(
 
             // Progress Slider
             Column(modifier = Modifier.fillMaxWidth()) {
+                val totalDuration = maxOf(1f, currentTrack.duration.toFloat())
+                val clampedProgress = progress.toFloat().coerceIn(0f, totalDuration)
                 Slider(
-                    value = progress.toFloat(),
+                    value = clampedProgress,
                     onValueChange = { viewModel.seekTo(it.toInt()) },
-                    valueRange = 0f..currentTrack.duration.toFloat(),
+                    valueRange = 0f..totalDuration,
                     colors = SliderDefaults.colors(
                         thumbColor = MintSecondary,
                         activeTrackColor = MintSecondary,
@@ -1347,6 +1493,390 @@ fun FullPlayerScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
         }
+
+        // Active Play Queue overlay dialog (Symfonium interactive list!)
+        if (showPlayQueue) {
+            val playQueue by viewModel.playQueue.collectAsState()
+            
+            AlertDialog(
+                onDismissRequest = { showPlayQueue = false },
+                title = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Active Play Queue", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        IconButton(onClick = { showPlayQueue = false }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.LightGray)
+                        }
+                    }
+                },
+                text = {
+                    Box(modifier = Modifier.height(350.dp).fillMaxWidth()) {
+                        if (playQueue.isEmpty()) {
+                            Text("No tracks queued.", color = Color.Gray, modifier = Modifier.align(Alignment.Center))
+                        } else {
+                            LazyColumn(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                items(playQueue) { queueSong ->
+                                    val isCurrent = queueSong.id == currentTrack.id
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (isCurrent) IndigoPrimary.copy(alpha = 0.2f) else Color.Transparent)
+                                            .clickable {
+                                                viewModel.playSong(queueSong)
+                                            }
+                                            .padding(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        AsyncImage(
+                                            model = queueSong.coverArtUrl,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(4.dp)),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = queueSong.title,
+                                                fontSize = 13.sp,
+                                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (isCurrent) MintSecondary else Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = queueSong.artist,
+                                                fontSize = 10.sp,
+                                                color = Color.LightGray,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        if (isCurrent) {
+                                            Icon(Icons.Filled.Hearing, contentDescription = null, tint = MintSecondary, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {},
+                containerColor = CosmicSurface,
+                shape = RoundedCornerShape(24.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun ServerScreen(
+    viewModel: MusicPlayerViewModel
+) {
+    val server by viewModel.serverState.collectAsState()
+    val songs by viewModel.songsState.collectAsState()
+    val favorites by viewModel.favoritesState.collectAsState()
+    val isSyncing by viewModel.isSyncing.collectAsState()
+
+    val isAutoDjEnabled by viewModel.isAutoDjEnabled.collectAsState()
+    val autoDjMode by viewModel.autoDjMode.collectAsState()
+
+    val totalSongs = songs.size
+    val totalAlbums = songs.distinctBy { it.album }.size
+    val totalArtists = songs.distinctBy { it.artist }.size
+    val totalFavorites = favorites.size
+
+    val lastSyncText = remember(server) {
+        server?.let {
+            val format = java.text.SimpleDateFormat("dd MMM yyyy HH:mm:ss", java.util.Locale.getDefault())
+            format.format(java.util.Date(it.lastSyncTime))
+        } ?: "Never"
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        item {
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = "Server Configuration",
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+            Text(
+                text = "Manage your Subsonic connection & intelligent mixing engines",
+                fontSize = 13.sp,
+                color = Color.LightGray
+            )
+        }
+
+        // Server Connection Card
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = CosmicSurfaceVariant),
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = if (server?.isDemo == true) "Demo Playground Server" else "Primary Server Connection",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = server?.url ?: "No Server Connected",
+                                fontSize = 12.sp,
+                                color = MintSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+                        }
+
+                        // Connected indicator dot
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .background(if (server != null) MintSecondary else Color.Red, CircleShape)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("USERNAME", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
+                            Text(server?.username ?: "-", fontSize = 14.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("API CLIENT", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
+                            Text("Subsonic 1.16.1", fontSize = 14.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Text("LAST SYNCHRONIZED", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
+                    Text(lastSyncText, fontSize = 13.sp, color = Color.White)
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Button(
+                            onClick = { viewModel.syncLibrary() },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = IndigoPrimary),
+                            enabled = !isSyncing
+                        ) {
+                            if (isSyncing) {
+                                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp))
+                            } else {
+                                Icon(Icons.Filled.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Sync Now", fontSize = 13.sp)
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = { viewModel.logout() },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.Red),
+                            border = BorderStroke(1.dp, Color.Red.copy(alpha = 0.5f))
+                        ) {
+                            Icon(Icons.Filled.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Disconnect", fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Library Statistics
+        item {
+            Column {
+                Text(
+                    text = "Library Statistics",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    StatBox(value = "$totalSongs", label = "Tracks", icon = Icons.Filled.MusicNote, modifier = Modifier.weight(1f))
+                    StatBox(value = "$totalAlbums", label = "Albums", icon = Icons.Filled.Album, modifier = Modifier.weight(1f))
+                    StatBox(value = "$totalArtists", label = "Artists", icon = Icons.Filled.Person, modifier = Modifier.weight(1f))
+                    StatBox(value = "$totalFavorites", label = "Starred", icon = Icons.Filled.Star, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+
+        // Auto-DJ Global Tuning Card
+        item {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(BorderStroke(1.dp, if (isAutoDjEnabled) MintSecondary.copy(alpha = 0.5f) else Color.Transparent), RoundedCornerShape(20.dp)),
+                colors = CardDefaults.cardColors(containerColor = CosmicSurfaceVariant),
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Hearing, contentDescription = null, tint = MintSecondary)
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text("Auto-DJ Mixing Engine", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                Text("Keeps the music looping with predictions", fontSize = 11.sp, color = Color.Gray)
+                            }
+                        }
+                        Switch(
+                            checked = isAutoDjEnabled,
+                            onCheckedChange = { viewModel.toggleAutoDj() },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MintSecondary,
+                                checkedTrackColor = MintSecondary.copy(alpha = 0.3f)
+                            )
+                        )
+                    }
+
+                    if (isAutoDjEnabled) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Divider(color = Color.Gray.copy(alpha = 0.2f))
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        Text(
+                            text = "SELECTION ALGORITHM",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.Gray,
+                            letterSpacing = 1.5.sp
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        MusicPlayerViewModel.AutoDjMode.values().forEach { mode ->
+                            val isSelected = autoDjMode == mode
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { viewModel.setAutoDjMode(mode) }
+                                    .padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = isSelected,
+                                    onClick = { viewModel.setAutoDjMode(mode) },
+                                    colors = RadioButtonDefaults.colors(selectedColor = MintSecondary)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        text = mode.label,
+                                        fontSize = 14.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isSelected) Color.White else Color.LightGray
+                                    )
+                                    val desc = when (mode) {
+                                        MusicPlayerViewModel.AutoDjMode.Similar -> "Appends songs belonging to similar genres / artists."
+                                        MusicPlayerViewModel.AutoDjMode.Favorites -> "Prioritizes your starred / high-rotation catalog."
+                                        MusicPlayerViewModel.AutoDjMode.Random -> "Shuffles entirely randomized tracks from your server."
+                                        MusicPlayerViewModel.AutoDjMode.AI -> "Utilizes Gemini 3.5-Flash to craft professional transitions."
+                                    }
+                                    Text(desc, fontSize = 11.sp, color = Color.Gray)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Cache Management
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = CosmicSurfaceVariant.copy(alpha = 0.3f)),
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("Local Play Directory", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        Text("$totalSongs audio files prepared locally", fontSize = 11.sp, color = Color.Gray)
+                    }
+                    TextButton(
+                        onClick = { viewModel.syncLibrary() }
+                    ) {
+                        Text("Rebuild Cache", color = MintSecondary)
+                    }
+                }
+            }
+        }
+
+        item {
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+fun StatBox(
+    value: String,
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = CosmicSurfaceVariant.copy(alpha = 0.6f)),
+        shape = RoundedCornerShape(14.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(icon, contentDescription = null, tint = IndigoPrimary.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(value, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(label, fontSize = 9.sp, color = Color.LightGray, fontWeight = FontWeight.Medium)
+        }
     }
 }
 
@@ -1360,21 +1890,40 @@ fun SoundwaveVisualizer(
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "music_waves")
     
-    // Animate wave lines heights
-    val animations = (1..10).map { index ->
-        infiniteTransition.animateFloat(
-            initialValue = 8f,
-            targetValue = if (isPlaying) (30 + (index % 3) * 15).toFloat() else 8f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(
-                    durationMillis = 350 + (index * 70),
-                    easing = FastOutSlowInEasing
-                ),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "wave_$index"
-        )
-    }
+    val phase1 by infiniteTransition.animateFloat(
+        initialValue = 8f,
+        targetValue = if (isPlaying) 55f else 8f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "phase1"
+    )
+
+    val phase2 by infiniteTransition.animateFloat(
+        initialValue = 8f,
+        targetValue = if (isPlaying) 35f else 8f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 580, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "phase2"
+    )
+
+    val phase3 by infiniteTransition.animateFloat(
+        initialValue = 8f,
+        targetValue = if (isPlaying) 45f else 8f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 710, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "phase3"
+    )
+
+    val heights = listOf(
+        phase1, phase2, phase3, phase1 * 0.8f, phase2 * 1.2f,
+        phase3 * 0.9f, phase1 * 1.1f, phase2 * 0.7f, phase3 * 1.3f, phase1 * 0.95f
+    )
 
     Row(
         modifier = modifier
@@ -1383,11 +1932,12 @@ fun SoundwaveVisualizer(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        animations.forEach { anim ->
+        heights.forEach { heightVal ->
+            val finalHeight = maxOf(4f, heightVal)
             Box(
                 modifier = Modifier
                     .width(4.dp)
-                    .height(anim.value.dp)
+                    .height(finalHeight.dp)
                     .clip(RoundedCornerShape(2.dp))
                     .background(MintSecondary)
             )
