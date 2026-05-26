@@ -17,6 +17,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.example.ui.services.PlaybackService
 
 class MusicPlayerViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -236,6 +237,118 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     private val _isRemoteSearching = MutableStateFlow(false)
     val isRemoteSearching: StateFlow<Boolean> = _isRemoteSearching.asStateFlow()
 
+    private val _syncProgress = MutableStateFlow(0)
+    val syncProgress: StateFlow<Int> = _syncProgress.asStateFlow()
+
+    private val sharedPrefs = application.getSharedPreferences("kuma_flow_prefs", android.content.Context.MODE_PRIVATE)
+    
+    private val _isColdStartCompleted = MutableStateFlow(sharedPrefs.getBoolean("cold_start_done", false))
+    val isColdStartCompleted: StateFlow<Boolean> = _isColdStartCompleted.asStateFlow()
+
+    private val _coldStartSelectedArtists = MutableStateFlow<Set<String>>(emptySet())
+    val coldStartSelectedArtists: StateFlow<Set<String>> = _coldStartSelectedArtists.asStateFlow()
+
+    fun toggleColdStartArtist(artist: String) {
+        val current = _coldStartSelectedArtists.value.toMutableSet()
+        if (current.contains(artist)) {
+            current.remove(artist)
+        } else {
+            current.add(artist)
+        }
+        _coldStartSelectedArtists.value = current
+    }
+
+    fun completeColdStart() {
+        sharedPrefs.edit().putBoolean("cold_start_done", true).apply()
+        _isColdStartCompleted.value = true
+        playMyWave()
+    }
+
+    fun resetColdStart() {
+        sharedPrefs.edit().putBoolean("cold_start_done", false).apply()
+        _isColdStartCompleted.value = false
+        _coldStartSelectedArtists.value = emptySet()
+    }
+
+    fun playMyWave() {
+        viewModelScope.launch {
+            val allSongs = songsState.value
+            if (allSongs.isEmpty()) {
+                syncLibrary()
+                return@launch
+            }
+
+            // Fetch metrics and filter out dislikes completely
+            val metrics = repository.getAllTasteMetrics()
+            val likedSongIds = metrics.filter { it.likeStatus == 1 }.map { it.songId }
+            val dislikedSongIds = metrics.filter { it.likeStatus == -1 }.map { it.songId }
+
+            val preferredArtists = _coldStartSelectedArtists.value
+
+            val scoredSongs = allSongs
+                .filter { !dislikedSongIds.contains(it.id) }
+                .map { song ->
+                    var score = 10.0
+                    
+                    if (preferredArtists.any { it.equals(song.artist, ignoreCase = true) }) {
+                        score += 80.0
+                    }
+                    if (likedSongIds.contains(song.id)) {
+                        score += 120.0
+                    }
+
+                    val artistMetrics = metrics.filter { m ->
+                        val s = allSongs.firstOrNull { it.id == m.songId }
+                        s?.artist?.equals(song.artist, ignoreCase = true) == true
+                    }
+                    val artistLikes = artistMetrics.count { it.likeStatus == 1 }
+                    val artistDislikes = artistMetrics.count { it.likeStatus == -1 }
+                    score += (artistLikes * 45.0) - (artistDislikes * 100.0)
+
+                    val songMetric = metrics.firstOrNull { it.songId == song.id }
+                    if (songMetric != null) {
+                        score -= (songMetric.skipCount * 25.0)
+                        score += (songMetric.playCount * 15.0)
+                    }
+
+                    // dynamic flavor rotation
+                    score += (0..25).random()
+                    Pair(song, score)
+                }
+                .sortedByDescending { it.second }
+                .map { it.first }
+
+            if (scoredSongs.isNotEmpty()) {
+                _playQueue.value = scoredSongs
+                playSong(scoredSongs.first())
+            }
+        }
+    }
+
+    fun likeSong(song: CachedSong) {
+        viewModelScope.launch {
+            repository.setTasteLikeStatus(song.id, 1)
+            if (!favoritesState.value.contains(song.id)) {
+                repository.toggleFavorite(song.id)
+            }
+            loadTasteMetrics()
+        }
+    }
+
+    fun dislikeSong(song: CachedSong) {
+        viewModelScope.launch {
+            repository.setTasteLikeStatus(song.id, -1)
+            if (_currentSong.value?.id == song.id) {
+                skipNext()
+            }
+            _playQueue.value = _playQueue.value.filter { it.id != song.id }
+            if (favoritesState.value.contains(song.id)) {
+                repository.toggleFavorite(song.id)
+            }
+            loadTasteMetrics()
+        }
+    }
+
     // Taste learning training flows
     private val _isTrainingModel = MutableStateFlow(false)
     val isTrainingModel: StateFlow<Boolean> = _isTrainingModel.asStateFlow()
@@ -259,6 +372,16 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         repository = MusicRepository(application, database.musicDao())
 
         loadTasteMetrics()
+
+        // Bind Foreground Playback Service action clicks
+        PlaybackService.onActionCallback = { action ->
+            when (action) {
+                PlaybackService.ACTION_PLAY -> togglePlayPause()
+                PlaybackService.ACTION_PAUSE -> togglePlayPause()
+                PlaybackService.ACTION_NEXT -> skipNext()
+                PlaybackService.ACTION_PREV -> skipPrevious()
+            }
+        }
 
         // Deep remote Subsonic search debouncer
         viewModelScope.launch {
@@ -328,7 +451,10 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     fun syncLibrary() {
         viewModelScope.launch {
             _isSyncing.value = true
-            repository.syncLibrary()
+            _syncProgress.value = 0
+            repository.syncLibrary { progress ->
+                _syncProgress.value = progress
+            }
             _isSyncing.value = false
         }
     }
@@ -370,6 +496,8 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         _currentSong.value = song
         _currentProgress.value = 0
         startProgressTicker()
+
+        PlaybackService.startService(getApplication(), song, true)
 
         // Setup real MediaPlayer stream
         try {
@@ -451,6 +579,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 Log.e("Player", "Error pausing", e)
             }
             stopProgressTicker()
+            PlaybackService.startService(getApplication(), song, false)
         } else {
             _isPlaying.value = true
             try {
@@ -461,6 +590,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 return
             }
             startProgressTicker()
+            PlaybackService.startService(getApplication(), song, true)
         }
     }
 
@@ -575,6 +705,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         _isPlaying.value = false
         _currentSong.value = null
         _currentProgress.value = 0
+        PlaybackService.stopService(getApplication())
     }
 
     fun toggleAutoDj() {

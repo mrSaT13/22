@@ -149,64 +149,76 @@ class MusicRepository(
         dao.deleteServer()
     }
 
-    suspend fun syncLibrary(): Boolean = withContext(Dispatchers.IO) {
+    suspend fun syncLibrary(onProgress: (Int) -> Unit = {}): Boolean = withContext(Dispatchers.IO) {
         val server = dao.getServer() ?: return@withContext false
         if (server.isDemo) {
             dao.insertSongs(demoSongs)
+            onProgress(100)
             return@withContext true
         }
 
-        // Subsonic actual fetch
+        // Subsonic actual fetch in 8 sequential batches to retrieve up to 4,000 diverse songs
         val randSalt = SubsonicClient.generateSalt()
         val token = SubsonicClient.generateToken(server.token, randSalt)
         val randomUrl = "${server.url}/rest/getRandomSongs.view"
+        
+        val allSyncedSongs = mutableListOf<CachedSong>()
+        val totalBatches = 8
 
         try {
-            val wrapper = SubsonicClient.service.getRandomSongs(
-                url = randomUrl,
-                username = server.username,
-                token = token,
-                salt = randSalt,
-                size = 500
-            )
+            for (batch in 1..totalBatches) {
+                onProgress((batch - 1) * 100 / totalBatches)
+                
+                val wrapper = SubsonicClient.service.getRandomSongs(
+                    url = randomUrl,
+                    username = server.username,
+                    token = token,
+                    salt = randSalt,
+                    size = 500
+                )
 
-            if (wrapper.response.status == "ok") {
-                val songs = wrapper.response.randomSongs?.song ?: emptyList()
-                val mappedCached = songs.map { song ->
-                    val streamUrl = "${server.url}/rest/stream.view?id=${song.id}&u=${server.username}&t=${SubsonicClient.generateToken(server.token, randSalt)}&s=${randSalt}&v=1.16.1&c=NavidromePlayer"
-                    val coverUrl = if (song.coverArt != null) {
-                        "${server.url}/rest/getCoverArt.view?id=${song.coverArt}&u=${server.username}&t=${SubsonicClient.generateToken(server.token, randSalt)}&s=${randSalt}&v=1.16.1&c=NavidromePlayer"
-                    } else {
-                        "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=500&auto=format&fit=crop"
+                if (wrapper.response.status == "ok") {
+                    val songs = wrapper.response.randomSongs?.song ?: emptyList()
+                    val mappedCached = songs.map { song ->
+                        val streamUrl = "${server.url}/rest/stream.view?id=${song.id}&u=${server.username}&t=${SubsonicClient.generateToken(server.token, randSalt)}&s=${randSalt}&v=1.16.1&c=NavidromePlayer"
+                        val coverUrl = if (song.coverArt != null) {
+                            "${server.url}/rest/getCoverArt.view?id=${song.coverArt}&u=${server.username}&t=${SubsonicClient.generateToken(server.token, randSalt)}&s=${randSalt}&v=1.16.1&c=NavidromePlayer"
+                        } else {
+                            "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=500&auto=format&fit=crop"
+                        }
+
+                        CachedSong(
+                            id = song.id,
+                            title = song.title,
+                            artist = song.artist ?: "Unknown Artist",
+                            album = song.album ?: "Unknown Album",
+                            duration = song.duration ?: 240,
+                            coverArtUrl = coverUrl,
+                            playUrl = streamUrl,
+                            genre = song.genre,
+                            year = song.year,
+                            isLocalMock = false
+                        )
                     }
-
-                    CachedSong(
-                        id = song.id,
-                        title = song.title,
-                        artist = song.artist ?: "Unknown Artist",
-                        album = song.album ?: "Unknown Album",
-                        duration = song.duration ?: 240,
-                        coverArtUrl = coverUrl,
-                        playUrl = streamUrl,
-                        genre = song.genre,
-                        year = song.year,
-                        isLocalMock = false
-                    )
+                    allSyncedSongs.addAll(mappedCached)
                 }
+                kotlinx.coroutines.delay(100) // Small rate-limit respect gap
+            }
 
-                if (mappedCached.isNotEmpty()) {
-                    dao.clearSongs()
-                    dao.insertSongs(mappedCached)
-                    dao.saveServer(server.copy(lastSyncTime = System.currentTimeMillis()))
-                    true
-                } else {
-                    false
-                }
+            val distinctSongs = allSyncedSongs.distinctBy { it.id }
+            if (distinctSongs.isNotEmpty()) {
+                dao.clearSongs()
+                dao.insertSongs(distinctSongs)
+                dao.saveServer(server.copy(lastSyncTime = System.currentTimeMillis()))
+                onProgress(100)
+                true
             } else {
+                onProgress(100)
                 false
             }
         } catch (e: Exception) {
             Log.e("MusicRepository", "Failed library sync", e)
+            onProgress(100)
             false
         }
     }
@@ -312,6 +324,11 @@ class MusicRepository(
 
     suspend fun getAllTasteMetrics(): List<UserTasteMetric> {
         return dao.getAllTasteMetrics()
+    }
+
+    suspend fun setTasteLikeStatus(songId: String, status: Int) = withContext(Dispatchers.IO) {
+        val metric = dao.getTasteMetric(songId) ?: UserTasteMetric(songId)
+        dao.insertTasteMetric(metric.copy(likeStatus = status))
     }
 
     fun parseSongIds(json: String): List<String> {

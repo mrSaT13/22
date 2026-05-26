@@ -89,7 +89,26 @@ object Loc {
         "cast_sonos" to "Гостиная (Sonos Room)",
         "cast_kodi" to "Домашний кинотеатр (Kodi)",
         "eq_enabled_toggle" to "Включить эквалайзер",
-        "auto_eq_enabled_toggle" to "Автокомпенсация AutoEQ"
+        "auto_eq_enabled_toggle" to "Автокомпенсация AutoEQ",
+        
+        // Missing keys fix
+        "welcome_title" to "С возвращением!",
+        "running_demo" to "Демонстрационный режим",
+        "smart_mix_generator" to "Генератор умных миксов",
+        "smart_mix_desc" to "Опишите настроение или жанр, и ИИ соберет плейлист из вашей музыки.",
+        "mix_placeholder" to "Например: бодрый рок для тренировки...",
+        "create_smart_mix" to "Сгенерировать микс",
+        "smart_mixes_desc_detail" to "История ваших умных миксов, сгенерированных на основе вашей библиотеки.",
+        "no_mixes_yet" to "Вы пока не создали ни одного умного микса.",
+        "head_to_dashboard" to "Перейдите на Главную для создания первого микса!",
+        "prompt" to "Ваш запрос",
+        "search_placeholder" to "Поиск треков, альбомов...",
+        "cached_tracks" to "Локальные треки",
+        "subsonic_remote_matches" to "Прямые результаты Subsonic",
+        "no_remote_results" to "Ничего не найдено в сети",
+        "no_albums" to "Альбомы отсутствуют",
+        "no_artists" to "Исполнители отсутствуют",
+        "play_all" to "Воспроизвести всё"
     )
 
     private val en = mapOf(
@@ -176,7 +195,26 @@ object Loc {
         "cast_sonos" to "Living Room (Sonos)",
         "cast_kodi" to "Media Studio (Kodi)",
         "eq_enabled_toggle" to "Enable Equalizer",
-        "auto_eq_enabled_toggle" to "Enable AutoEQ Comp"
+        "auto_eq_enabled_toggle" to "Enable AutoEQ Comp",
+        
+        // Missing keys fix
+        "welcome_title" to "Welcome Back!",
+        "running_demo" to "Running Demo Mode",
+        "smart_mix_generator" to "Smart Mix Generator",
+        "smart_mix_desc" to "Describe a mood or style, and AI will compile a playlist from your library.",
+        "mix_placeholder" to "E.g., energetic rock for a workout...",
+        "create_smart_mix" to "Create Smart Mix",
+        "smart_mixes_desc_detail" to "Historical archive of your custom AI smart mixes.",
+        "no_mixes_yet" to "No custom smart mixes created yet.",
+        "head_to_dashboard" to "Go to the Dashboard tab to compile your first mix!",
+        "prompt" to "Prompt",
+        "search_placeholder" to "Search tracks, albums...",
+        "cached_tracks" to "Cached Tracks",
+        "subsonic_remote_matches" to "Direct Subsonic Matches",
+        "no_remote_results" to "No direct server results",
+        "no_albums" to "No albums found",
+        "no_artists" to "No artists found",
+        "play_all" to "Play All"
     )
 
     fun t(key: String): String {

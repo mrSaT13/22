@@ -17,6 +17,12 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
+
+    // Request notification permissions for playback controls on Android 13+
+    if (android.os.Build.VERSION.SDK_INT >= 33) {
+      requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 101)
+    }
+
     setContent {
       MyApplicationTheme(darkTheme = true) { // Default to full cinematic Dark Theme
         Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->

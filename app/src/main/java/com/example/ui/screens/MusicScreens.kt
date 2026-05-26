@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -56,6 +57,9 @@ fun NavidromeAppContent(
     val activeArtistDetail by viewModel.activeArtistDetail.collectAsState()
     val activeAlbumDetail by viewModel.activeAlbumDetail.collectAsState()
     
+    val isColdStartCompleted by viewModel.isColdStartCompleted.collectAsState()
+    val songs by viewModel.songsState.collectAsState()
+    
     var currentTab by remember { mutableStateOf(Tab.Dashboard) }
     var isPlayerExpanded by remember { mutableStateOf(false) }
 
@@ -69,6 +73,8 @@ fun NavidromeAppContent(
     ) {
         if (server == null) {
             SubsonicLoginScreen(viewModel = viewModel)
+        } else if (!isColdStartCompleted && songs.isNotEmpty()) {
+            OnboardingScreen(viewModel = viewModel)
         } else {
             Scaffold(
                 containerColor = appBgColor,
@@ -405,6 +411,7 @@ fun DashboardScreen(
         verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
         item {
+            val syncProgress by viewModel.syncProgress.collectAsState()
             Spacer(modifier = Modifier.height(16.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -412,14 +419,20 @@ fun DashboardScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
+                    val welcomeMsg = if (server?.isDemo == true) {
+                        if (Loc.currentLang.value == "RU") "Добро пожаловать!" else "Welcome!"
+                    } else {
+                        val nameStr = server?.username ?: "Explorer"
+                        if (Loc.currentLang.value == "RU") "С возвращением, $nameStr!" else "Welcome back, $nameStr!"
+                    }
                     Text(
-                        text = Loc.t("welcome_title"),
+                        text = welcomeMsg,
                         fontSize = 26.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
                     Text(
-                        text = if (server?.isDemo == true) "${Loc.t("running_demo")} Mode" else "${Loc.t("connected_to")} ${server?.username}",
+                        text = if (server?.isDemo == true) Loc.t("running_demo") else "${Loc.t("connected_to")} ${server?.username}",
                         fontSize = 13.sp,
                         color = Color.LightGray
                     )
@@ -439,6 +452,55 @@ fun DashboardScreen(
 
                     IconButton(onClick = { viewModel.logout() }) {
                         Icon(Icons.Filled.Logout, contentDescription = "Logout", tint = Color.LightGray)
+                    }
+                }
+            }
+
+            if (isSyncing) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                            RoundedCornerShape(16.dp)
+                        ),
+                    colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.05f))
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (Loc.currentLang.value == "RU") "Синхронизация библиотеки..." else "Syncing music catalog...",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MintSecondary
+                            )
+                            Text(
+                                text = "$syncProgress%",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                        
+                        LinearProgressIndicator(
+                            progress = syncProgress.toFloat() / 100f,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp)),
+                            color = MintSecondary,
+                            trackColor = Color.White.copy(alpha = 0.15f)
+                        )
                     }
                 }
             }
@@ -1287,6 +1349,11 @@ fun MiniPlayer(
             )
         }
 
+        if (isPlaying) {
+            SmallMiniWave()
+            Spacer(modifier = Modifier.width(8.dp))
+        }
+
         IconButton(onClick = { viewModel.togglePlayPause() }) {
             Icon(
                 imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
@@ -1563,11 +1630,12 @@ fun FullPlayerScreen(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = { viewModel.toggleFavorite() }) {
+                // Individual Dislike button for ML teaching
+                IconButton(onClick = { viewModel.dislikeSong(currentTrack) }) {
                     Icon(
-                        imageVector = if (isLiked) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                        contentDescription = "Favorite",
-                        tint = if (isLiked) MintSecondary else Color.White,
+                        imageVector = Icons.Filled.ThumbDown,
+                        contentDescription = "Dislike and Skip",
+                        tint = Color(0xFFEF4444).copy(alpha = 0.85f),
                         modifier = Modifier.size(30.dp)
                     )
                 }
@@ -1595,8 +1663,14 @@ fun FullPlayerScreen(
                     Icon(Icons.Filled.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(42.dp))
                 }
 
-                IconButton(onClick = { /* Shuffle/Repeat indicator simulation */ }) {
-                    Icon(Icons.Outlined.Shuffle, contentDescription = "Shuffle", tint = Color.LightGray, modifier = Modifier.size(26.dp))
+                // Individual Like button for ML teaching
+                IconButton(onClick = { viewModel.likeSong(currentTrack) }) {
+                    Icon(
+                        imageVector = if (isLiked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
+                        contentDescription = "Like and Train ML",
+                        tint = if (isLiked) MintSecondary else Color.White,
+                        modifier = Modifier.size(30.dp)
+                    )
                 }
             }
 
@@ -2389,6 +2463,211 @@ fun AlbumDetailOverlay(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Old-school iPhone-style Glassmorphism Modifier Extension
+ */
+fun Modifier.glassmorphic(
+    backgroundColor: Color = Color.White.copy(alpha = 0.09f),
+    borderColor: Color = Color.White.copy(alpha = 0.15f),
+    cornerRadius: Float = 20f
+) = this.then(
+    Modifier
+        .background(
+            color = backgroundColor,
+            shape = RoundedCornerShape(cornerRadius.dp)
+        )
+        .border(
+            width = 1.dp,
+            color = borderColor,
+            shape = RoundedCornerShape(cornerRadius.dp)
+        )
+)
+
+@Composable
+fun SmallMiniWave() {
+    val infiniteTransition = rememberInfiniteTransition(label = "mini_wave")
+    val h1 by infiniteTransition.animateFloat(
+        initialValue = 4f,
+        targetValue = 16f,
+        animationSpec = infiniteRepeatable(tween(350, easing = LinearEasing), RepeatMode.Reverse),
+        label = "h1"
+    )
+    val h2 by infiniteTransition.animateFloat(
+        initialValue = 6f,
+        targetValue = 20f,
+        animationSpec = infiniteRepeatable(tween(450, easing = LinearEasing), RepeatMode.Reverse),
+        label = "h2"
+    )
+    val h3 by infiniteTransition.animateFloat(
+        initialValue = 3f,
+        targetValue = 14f,
+        animationSpec = infiniteRepeatable(tween(280, easing = LinearEasing), RepeatMode.Reverse),
+        label = "h3"
+    )
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+        verticalAlignment = Alignment.Bottom,
+        modifier = Modifier.height(24.dp)
+    ) {
+        Box(modifier = Modifier.width(3.dp).height(h1.dp).background(MintSecondary, RoundedCornerShape(1.dp)))
+        Box(modifier = Modifier.width(3.dp).height(h2.dp).background(MintSecondary, RoundedCornerShape(1.dp)))
+        Box(modifier = Modifier.width(3.dp).height(h3.dp).background(MintSecondary, RoundedCornerShape(1.dp)))
+    }
+}
+
+@Composable
+fun OnboardingScreen(
+    viewModel: MusicPlayerViewModel
+) {
+    val songs by viewModel.songsState.collectAsState()
+    val selectedArtists by viewModel.coldStartSelectedArtists.collectAsState()
+    
+    val artistList = remember(songs) {
+        songs.map { it.artist }.distinct().sortedBy { it.lowercase() }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF020617))
+    ) {
+        // Aesthetic ambient glow in top corner
+        Box(
+            modifier = Modifier
+                .size(400.dp)
+                .align(Alignment.TopEnd)
+                .alpha(0.12f)
+                .background(Brush.radialGradient(listOf(MintSecondary, Color.Transparent)))
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(24.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Spacer(modifier = Modifier.height(20.dp))
+                
+                Text(
+                    text = if (Loc.currentLang.value == "RU") "Ваши музыкальные предпочтения" else "Your Music Preferences",
+                    color = Color.White,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = 36.sp
+                )
+                
+                Spacer(modifier = Modifier.height(8.dp))
+                
+                Text(
+                    text = if (Loc.currentLang.value == "RU") {
+                        "Отметьте любимых исполнителей сердечком, чтобы ИИ построил вашу персональную умную волну «Моя Волна»."
+                    } else {
+                        "Choose your favorite artists with a heart icon to train your personal AI stream (\"My Wave\")."
+                    },
+                    color = Color.LightGray,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
+                )
+
+                Spacer(modifier = Modifier.height(24.dp))
+
+                Text(
+                    text = if (Loc.currentLang.value == "RU") "ДОСТУПНЫЕ ИСПОЛНИТЕЛИ" else "AVAILABLE ARTISTS",
+                    color = Color.Gray,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                if (artistList.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (Loc.currentLang.value == "RU") "Нет исполнителей для выбора. Пожалуйста, синхронизируйте библиотеку!" else "No artists available. Sync library on the dashboard!",
+                            color = Color.Gray,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(artistList) { artist ->
+                            val isSelected = selectedArtists.contains(artist)
+                            
+                            // High-end glassmorphic choice card
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .glassmorphic(
+                                        backgroundColor = if (isSelected) MintSecondary.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.04f),
+                                        borderColor = if (isSelected) MintSecondary.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.12f),
+                                        cornerRadius = 16f
+                                    )
+                                    .clickable { viewModel.toggleColdStartArtist(artist) }
+                                    .padding(14.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = artist,
+                                        color = Color.White,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    
+                                    Icon(
+                                        imageVector = if (isSelected) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                        contentDescription = "Select Artist",
+                                        tint = if (isSelected) MintSecondary else Color.LightGray,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // High-fidelity glowing action setup button
+            Button(
+                onClick = { viewModel.completeColdStart() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .padding(top = 12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = IndigoPrimary),
+                shape = RoundedCornerShape(16.dp),
+                enabled = artistList.isNotEmpty()
+            ) {
+                Text(
+                    text = if (Loc.currentLang.value == "RU") "Запустить Мою Волну" else "Launch My Wave",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
             }
         }
     }
