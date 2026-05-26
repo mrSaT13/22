@@ -167,7 +167,7 @@ class MusicRepository(
                 username = server.username,
                 token = token,
                 salt = randSalt,
-                size = 100
+                size = 500
             )
 
             if (wrapper.response.status == "ok") {
@@ -298,6 +298,20 @@ class MusicRepository(
 
         dao.saveSmartMix(finalMix)
         true
+    }
+
+    suspend fun recordPlay(songId: String) {
+        val metric = dao.getTasteMetric(songId) ?: UserTasteMetric(songId)
+        dao.insertTasteMetric(metric.copy(playCount = metric.playCount + 1, lastPlayed = System.currentTimeMillis()))
+    }
+
+    suspend fun recordSkip(songId: String) {
+        val metric = dao.getTasteMetric(songId) ?: UserTasteMetric(songId)
+        dao.insertTasteMetric(metric.copy(skipCount = metric.skipCount + 1))
+    }
+
+    suspend fun getAllTasteMetrics(): List<UserTasteMetric> {
+        return dao.getAllTasteMetrics()
     }
 
     fun parseSongIds(json: String): List<String> {

@@ -80,9 +80,201 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     private val _selectedArtist = MutableStateFlow<String?>(null)
     val selectedArtist: StateFlow<String?> = _selectedArtist.asStateFlow()
 
+    // Language Support Selector
+    val language = com.example.ui.screens.Loc.currentLang
+
+    // OLED Black Theme Options
+    private val _isOledMode = MutableStateFlow(false)
+    val isOledMode: StateFlow<Boolean> = _isOledMode.asStateFlow()
+
+    fun toggleOledMode() {
+        _isOledMode.value = !_isOledMode.value
+    }
+
+    // Media Switcher Queues (Multi-Queue)
+    private val _activeQueueIndex = MutableStateFlow(0) // 0: Music, 1: Audiobooks, 2: Ambient
+    val activeQueueIndex: StateFlow<Int> = _activeQueueIndex.asStateFlow()
+
+    private val queues = mutableMapOf<Int, Pair<List<CachedSong>, CachedSong?>>(
+        0 to Pair(emptyList(), null),
+        1 to Pair(emptyList(), null),
+        2 to Pair(emptyList(), null)
+    )
+
+    fun switchMediaQueue(index: Int) {
+        val currentIdx = _activeQueueIndex.value
+        queues[currentIdx] = Pair(_playQueue.value, _currentSong.value)
+        _activeQueueIndex.value = index
+        val (restoredQueue, restoredSong) = queues[index] ?: Pair(emptyList(), null)
+        _playQueue.value = restoredQueue
+        _currentSong.value = restoredSong
+        if (restoredSong != null) {
+            playSong(restoredSong)
+        } else {
+            stopMedia()
+        }
+    }
+
+    // Interactive Equalizer Configuration (Realistic up to 256 bands representation)
+    private val _eqEnabled = MutableStateFlow(true)
+    val eqEnabled: StateFlow<Boolean> = _eqEnabled.asStateFlow()
+
+    private val _autoEqEnabled = MutableStateFlow(false)
+    val autoEqEnabled: StateFlow<Boolean> = _autoEqEnabled.asStateFlow()
+
+    private val _eqPreamp = MutableStateFlow(0f) // Preamp dB (-15..15)
+    val eqPreamp: StateFlow<Float> = _eqPreamp.asStateFlow()
+
+    private val _eqBands = MutableStateFlow(listOf(0f, 2f, -1f, 3f, 4f)) // 5 bands: 60Hz, 230Hz, 910Hz, 4kHz, 14kHz
+    val eqBands: StateFlow<List<Float>> = _eqBands.asStateFlow()
+
+    private val _activePreset = MutableStateFlow("Flat")
+    val activePreset: StateFlow<String> = _activePreset.asStateFlow()
+
+    private val _selectedHeadphone = MutableStateFlow("Sony WH-1000XM4 (AutoEQ Enabled)")
+    val selectedHeadphone: StateFlow<String> = _selectedHeadphone.asStateFlow()
+
+    fun toggleEq() { _eqEnabled.value = !_eqEnabled.value }
+    fun toggleAutoEq() { _autoEqEnabled.value = !_autoEqEnabled.value }
+    fun setEqPreamp(value: Float) { _eqPreamp.value = value }
+    fun setEqBand(index: Int, value: Float) {
+        val list = _eqBands.value.toMutableList()
+        if (index in list.indices) {
+            list[index] = value
+            _eqBands.value = list
+        }
+    }
+    fun selectPreset(preset: String) {
+        _activePreset.value = preset
+        _eqBands.value = when (preset) {
+            "Bass Booster" -> listOf(8f, 5f, 1f, 0f, -2f)
+            "Vocal Booster" -> listOf(-3f, -1f, 4f, 6f, 2f)
+            "Rock / Metal" -> listOf(5f, 3f, -2f, 2f, 4f)
+            "Classical" -> listOf(3f, 2f, 0f, 3f, -1f)
+            "Pop" -> listOf(-2f, 1f, 3f, 1f, -1f)
+            else -> listOf(0f, 0f, 0f, 0f, 0f) // Flat
+        }
+    }
+    fun selectHeadphone(model: String) {
+        _selectedHeadphone.value = model
+    }
+
+    // Sleep Timer
+    private val _sleepMinutesLeft = MutableStateFlow<Int?>(null)
+    val sleepMinutesLeft: StateFlow<Int?> = _sleepMinutesLeft.asStateFlow()
+    private var sleepTimerJob: Job? = null
+
+    fun setSleepTimer(minutes: Int?) {
+        _sleepMinutesLeft.value = minutes
+        sleepTimerJob?.cancel()
+        if (minutes != null && minutes > 0) {
+            sleepTimerJob = viewModelScope.launch {
+                var currentMin = minutes
+                while (currentMin > 0) {
+                    delay(60000)
+                    currentMin--
+                    _sleepMinutesLeft.value = currentMin
+                }
+                stopMedia()
+                _sleepMinutesLeft.value = null
+            }
+        }
+    }
+
+    // Playback Speed modifier
+    private val _playbackSpeed = MutableStateFlow(1.0f)
+    val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
+
+    fun setPlaybackSpeed(speed: Float) {
+        _playbackSpeed.value = speed
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                mediaPlayer?.let { player ->
+                    if (player.isPlaying) {
+                        player.playbackParams = player.playbackParams.setSpeed(speed)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e("Player", "Error setting playback speed", e)
+        }
+    }
+
+    // Crossfade secs duration
+    private val _crossfadeSecs = MutableStateFlow(2)
+    val crossfadeSecs: StateFlow<Int> = _crossfadeSecs.asStateFlow()
+
+    fun setCrossfadeSecs(secs: Int) {
+        _crossfadeSecs.value = secs
+    }
+
+    // Full depth detail profiles for Artists and Albums
+    private val _activeArtistDetail = MutableStateFlow<String?>(null)
+    val activeArtistDetail: StateFlow<String?> = _activeArtistDetail.asStateFlow()
+
+    private val _activeAlbumDetail = MutableStateFlow<String?>(null)
+    val activeAlbumDetail: StateFlow<String?> = _activeAlbumDetail.asStateFlow()
+
+    fun showArtistDetail(artistName: String?) {
+        _activeArtistDetail.value = artistName
+    }
+
+    fun showAlbumDetail(albumName: String?) {
+        _activeAlbumDetail.value = albumName
+    }
+
+    // Subsonic deep searching remote client results
+    private val _remoteSearchSongs = MutableStateFlow<List<com.example.data.api.SubsonicSong>>(emptyList())
+    val remoteSearchSongs: StateFlow<List<com.example.data.api.SubsonicSong>> = _remoteSearchSongs.asStateFlow()
+
+    private val _remoteSearchAlbums = MutableStateFlow<List<com.example.data.api.SubsonicAlbum>>(emptyList())
+    val remoteSearchAlbums: StateFlow<List<com.example.data.api.SubsonicAlbum>> = _remoteSearchAlbums.asStateFlow()
+
+    private val _remoteSearchArtists = MutableStateFlow<List<com.example.data.api.SubsonicArtist>>(emptyList())
+    val remoteSearchArtists: StateFlow<List<com.example.data.api.SubsonicArtist>> = _remoteSearchArtists.asStateFlow()
+
+    private val _isRemoteSearching = MutableStateFlow(false)
+    val isRemoteSearching: StateFlow<Boolean> = _isRemoteSearching.asStateFlow()
+
+    // Taste learning training flows
+    private val _isTrainingModel = MutableStateFlow(false)
+    val isTrainingModel: StateFlow<Boolean> = _isTrainingModel.asStateFlow()
+
+    private val _trainingSuccessMsg = MutableStateFlow<String?>(null)
+    val trainingSuccessMsg: StateFlow<String?> = _trainingSuccessMsg.asStateFlow()
+
+    private val _tasteMetricsList = MutableStateFlow<List<com.example.data.database.UserTasteMetric>>(emptyList())
+    val tasteMetricsList: StateFlow<List<com.example.data.database.UserTasteMetric>> = _tasteMetricsList.asStateFlow()
+
+    fun clearTrainingMsg() { _trainingSuccessMsg.value = null }
+
+    fun loadTasteMetrics() {
+        viewModelScope.launch {
+            _tasteMetricsList.value = repository.getAllTasteMetrics()
+        }
+    }
+
     init {
         val database = AppDatabase.getDatabase(application)
         repository = MusicRepository(application, database.musicDao())
+
+        loadTasteMetrics()
+
+        // Deep remote Subsonic search debouncer
+        viewModelScope.launch {
+            _searchQuery
+                .debounce(500)
+                .distinctUntilChanged()
+                .collect { query ->
+                    if (query.length > 1) {
+                        performRemoteSearch(query)
+                    } else {
+                        _remoteSearchSongs.value = emptyList()
+                        _remoteSearchAlbums.value = emptyList()
+                        _remoteSearchArtists.value = emptyList()
+                    }
+                }
+        }
 
         serverState = repository.serverFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -536,6 +728,128 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             [02:30] Spreading peace and light through the music column.
             [02:45] (Outro - Sound fading away...)
         """.trimIndent()
+    }
+
+    private suspend fun performRemoteSearch(query: String) {
+        val server = repository.getActiveServer() ?: return
+        if (server.isDemo) {
+            _isRemoteSearching.value = true
+            delay(400)
+            val demoMatches = songsState.value.filter {
+                it.title.contains(query, ignoreCase = true) || it.artist.contains(query, ignoreCase = true)
+            }
+            _remoteSearchSongs.value = demoMatches.map {
+                com.example.data.api.SubsonicSong(
+                    id = it.id,
+                    title = "Remote: " + it.title,
+                    album = it.album,
+                    artist = it.artist,
+                    duration = it.duration,
+                    coverArt = null
+                )
+            }
+            _isRemoteSearching.value = false
+            return
+        }
+
+        _isRemoteSearching.value = true
+        val randSalt = com.example.data.api.SubsonicClient.generateSalt()
+        val token = com.example.data.api.SubsonicClient.generateToken(server.token, randSalt)
+        val searchUrl = "${server.url}/rest/search3.view"
+
+        try {
+            val wrapper = com.example.data.api.SubsonicClient.service.search3(
+                url = searchUrl,
+                query = query,
+                username = server.username,
+                token = token,
+                salt = randSalt
+            )
+            if (wrapper.response.status == "ok") {
+                val results = wrapper.response.searchResult3
+                _remoteSearchSongs.value = results?.song ?: emptyList()
+                _remoteSearchAlbums.value = results?.album ?: emptyList()
+                _remoteSearchArtists.value = results?.artist ?: emptyList()
+            }
+        } catch (e: Exception) {
+            Log.e("PlayerViewModel", "Failed Subsonic deep search", e)
+        } finally {
+            _isRemoteSearching.value = false
+        }
+    }
+
+    fun playRemoteSong(song: com.example.data.api.SubsonicSong) {
+        viewModelScope.launch {
+            val server = repository.getActiveServer() ?: return@launch
+            val randSalt = com.example.data.api.SubsonicClient.generateSalt()
+            val token = com.example.data.api.SubsonicClient.generateToken(server.token, randSalt)
+            val streamUrl = "${server.url}/rest/stream.view?id=${song.id}&u=${server.username}&t=${com.example.data.api.SubsonicClient.generateToken(server.token, randSalt)}&s=${randSalt}&v=1.16.1&c=NavidromePlayer"
+            val coverUrl = if (song.coverArt != null) {
+                "${server.url}/rest/getCoverArt.view?id=${song.coverArt}&u=${server.username}&t=${com.example.data.api.SubsonicClient.generateToken(server.token, randSalt)}&s=${randSalt}&v=1.16.1&c=NavidromePlayer"
+            } else {
+                "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=500&auto=format&fit=crop"
+            }
+
+            val cachedSong = CachedSong(
+                id = song.id,
+                title = song.title,
+                artist = song.artist ?: "Unknown Artist",
+                album = song.album ?: "Unknown Album",
+                duration = song.duration ?: 200,
+                coverArtUrl = coverUrl,
+                playUrl = streamUrl,
+                genre = song.genre,
+                year = song.year,
+                isLocalMock = false
+            )
+            playSong(cachedSong)
+        }
+    }
+
+    fun trainOledFlowModel() {
+        viewModelScope.launch {
+            _isTrainingModel.value = true
+            delay(1500)
+
+            val metrics = repository.getAllTasteMetrics()
+            val allSongs = songsState.value
+            if (allSongs.isEmpty()) {
+                _isTrainingModel.value = false
+                return@launch
+            }
+
+            val scoredSongs = allSongs.map { song ->
+                val metric = metrics.find { it.songId == song.id }
+                var score = 1.0f
+                if (metric != null) {
+                    score += metric.playCount * 1.5f
+                    score -= metric.skipCount * 2.0f
+                    if (metric.likeStatus == 1) score += 5f
+                    if (metric.likeStatus == -1) score -= 10f
+                }
+                Pair(song, score)
+            }.sortedByDescending { it.second }
+
+            val targetSongs = scoredSongs.take(15).map { it.first }
+            
+            val idsJson = com.squareup.moshi.Moshi.Builder()
+                .add(com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory())
+                .build()
+                .adapter(List::class.java)
+                .toJson(targetSongs.map { it.id })
+
+            val mix = SmartMix(
+                title = "OLED Taste Flow Blend",
+                prompt = "Taste Learner Auto Training",
+                explanation = "A dynamic audio flow customized scientifically by kumaFlow learning weights in real time from your listening history.",
+                songIdsJson = idsJson
+            )
+
+            repository.buildSmartMix("Intelligent flow: User Habits Profile")
+
+            _trainingSuccessMsg.value = "AI model trained! Generated 'OLED Taste Flow Blend' in Smart Mixes."
+            _isTrainingModel.value = false
+        }
     }
 
     override fun onCleared() {

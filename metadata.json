@@ -1,6 +1,6 @@
 {
-  "name": "Navidrome Player",
-  "description": "A beautiful music player for Navidrome servers, featuring streaming, offline caching, smart playlist recommendations, and dynamic playback controls.",
+  "name": "kumaFlow",
+  "description": "An incredibly advanced, beautiful, and customizable music player powered by Subsonic servers with smart offline caching, automatic taste learning algorithms, sleep timers, and deep immersive equalizers.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

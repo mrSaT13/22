@@ -45,6 +45,15 @@ data class SmartMix(
     val timestamp: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "user_taste_metrics")
+data class UserTasteMetric(
+    @PrimaryKey val songId: String,
+    val playCount: Int = 0,
+    val skipCount: Int = 0,
+    val likeStatus: Int = 0, // 0 = neutral, 1 = liked, -1 = disliked
+    val lastPlayed: Long = System.currentTimeMillis()
+)
+
 @Dao
 interface MusicDao {
     @Query("SELECT * FROM servers WHERE id = 1 LIMIT 1")
@@ -97,10 +106,25 @@ interface MusicDao {
 
     @Query("DELETE FROM smart_mixes WHERE id = :id")
     suspend fun deleteSmartMix(id: Int)
+
+    @Query("SELECT * FROM user_taste_metrics")
+    suspend fun getAllTasteMetrics(): List<UserTasteMetric>
+
+    @Query("SELECT * FROM user_taste_metrics WHERE songId = :songId LIMIT 1")
+    suspend fun getTasteMetric(songId: String): UserTasteMetric?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTasteMetric(metric: UserTasteMetric)
 }
 
 @Database(
-    entities = [NavidromeServer::class, CachedSong::class, FavoriteSong::class, SmartMix::class],
+    entities = [
+        NavidromeServer::class,
+        CachedSong::class,
+        FavoriteSong::class,
+        SmartMix::class,
+        UserTasteMetric::class
+    ],
     version = 1,
     exportSchema = false
 )

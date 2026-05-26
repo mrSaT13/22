@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -50,22 +51,29 @@ fun NavidromeAppContent(
 ) {
     val server by viewModel.serverState.collectAsState()
     val currentSong by viewModel.currentSong.collectAsState()
+    val language by viewModel.language.collectAsState() // bind language changes
+    val isOledMode by viewModel.isOledMode.collectAsState()
+    val activeArtistDetail by viewModel.activeArtistDetail.collectAsState()
+    val activeAlbumDetail by viewModel.activeAlbumDetail.collectAsState()
     
     var currentTab by remember { mutableStateOf(Tab.Dashboard) }
     var isPlayerExpanded by remember { mutableStateOf(false) }
 
+    val appBgColor = if (isOledMode) Color.Black else MaterialTheme.colorScheme.background
+    val containerBgColor = if (isOledMode) Color.Black else MaterialTheme.colorScheme.surface
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(appBgColor)
     ) {
         if (server == null) {
             SubsonicLoginScreen(viewModel = viewModel)
         } else {
             Scaffold(
+                containerColor = appBgColor,
                 bottomBar = {
                     Column {
-                        // Persistent Mini Player above the primary navigation bar
                         if (currentSong != null) {
                             MiniPlayer(
                                 viewModel = viewModel,
@@ -74,31 +82,31 @@ fun NavidromeAppContent(
                         }
                         
                         NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
+                            containerColor = containerBgColor,
                             tonalElevation = 8.dp
                         ) {
                             NavigationBarItem(
                                 selected = currentTab == Tab.Dashboard,
                                 onClick = { currentTab = Tab.Dashboard },
-                                label = { Text("Dashboard") },
+                                label = { Text(Loc.t("dashboard")) },
                                 icon = { Icon(Icons.Filled.Dashboard, contentDescription = "Dashboard") }
                             )
                             NavigationBarItem(
                                 selected = currentTab == Tab.Library,
                                 onClick = { currentTab = Tab.Library },
-                                label = { Text("Library") },
+                                label = { Text(Loc.t("library")) },
                                 icon = { Icon(Icons.Filled.LibraryMusic, contentDescription = "Library") }
                             )
                             NavigationBarItem(
                                 selected = currentTab == Tab.SmartMixes,
                                 onClick = { currentTab = Tab.SmartMixes },
-                                label = { Text("Smart Mixes") },
+                                label = { Text(Loc.t("smart_mixes")) },
                                 icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = "Smart Mixes") }
                             )
                             NavigationBarItem(
                                 selected = currentTab == Tab.Server,
                                 onClick = { currentTab = Tab.Server },
-                                label = { Text("Server") },
+                                label = { Text(Loc.t("server")) },
                                 icon = { Icon(Icons.Filled.Dns, contentDescription = "Server Settings") }
                             )
                         }
@@ -108,6 +116,7 @@ fun NavidromeAppContent(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .background(appBgColor)
                         .padding(paddingValues)
                 ) {
                     when (currentTab) {
@@ -128,6 +137,24 @@ fun NavidromeAppContent(
                 FullPlayerScreen(
                     viewModel = viewModel,
                     onCollapse = { isPlayerExpanded = false }
+                )
+            }
+
+            // Artist Profile Page Overlay
+            activeArtistDetail?.let { artistName ->
+                ArtistDetailOverlay(
+                    viewModel = viewModel,
+                    artistName = artistName,
+                    onDismiss = { viewModel.showArtistDetail(null) }
+                )
+            }
+
+            // Album Detail Page Overlay
+            activeAlbumDetail?.let { albumName ->
+                AlbumDetailOverlay(
+                    viewModel = viewModel,
+                    albumName = albumName,
+                    onDismiss = { viewModel.showAlbumDetail(null) }
                 )
             }
         }
@@ -386,13 +413,13 @@ fun DashboardScreen(
             ) {
                 Column {
                     Text(
-                        text = "Welcome, Explorer!",
+                        text = Loc.t("welcome_title"),
                         fontSize = 26.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
                     Text(
-                        text = if (server?.isDemo == true) "Running in Demo Playground Mode" else "Connected to ${server?.username}",
+                        text = if (server?.isDemo == true) "${Loc.t("running_demo")} Mode" else "${Loc.t("connected_to")} ${server?.username}",
                         fontSize = 13.sp,
                         color = Color.LightGray
                     )
@@ -441,7 +468,7 @@ fun DashboardScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "SMART MIX GENERATOR",
+                            text = Loc.t("smart_mix_generator"),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
@@ -450,7 +477,7 @@ fun DashboardScreen(
                     }
 
                     Text(
-                        text = "Tell the AI your desired music mood or genre concept, and watch a playlist compile from your server library.",
+                        text = Loc.t("smart_mix_desc"),
                         fontSize = 12.sp,
                         color = Color.LightGray,
                         modifier = Modifier.padding(top = 8.dp, bottom = 16.dp)
@@ -462,7 +489,7 @@ fun DashboardScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("mix_prompt_input"),
-                        placeholder = { Text("e.g. Dreamy lofi beats to study to, ambient electro synth") },
+                        placeholder = { Text(Loc.t("mix_placeholder")) },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Color.White,
                             unfocusedTextColor = Color.LightGray
@@ -472,8 +499,7 @@ fun DashboardScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Suggestion Chip Row
-                    Text(text = "SUGGESTIONS", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
+                    Text(text = Loc.t("suggestions"), fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -514,7 +540,7 @@ fun DashboardScreen(
                         if (isSyncing) {
                             CircularProgressIndicator(color = Color.Black, modifier = Modifier.size(20.dp))
                         } else {
-                            Text("Create Smart Mix", fontWeight = FontWeight.Bold, color = Color.Black)
+                            Text(Loc.t("create_smart_mix"), fontWeight = FontWeight.Bold, color = Color.Black)
                         }
                     }
                 }
@@ -530,13 +556,13 @@ fun DashboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Recent Albums",
+                        text = Loc.t("recent_albums"),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
                     TextButton(onClick = { onTabSelect(Tab.Library) }) {
-                        Text("View all", color = MintSecondary)
+                        Text(Loc.t("view_all"), color = MintSecondary)
                     }
                 }
 
@@ -558,8 +584,7 @@ fun DashboardScreen(
                                 modifier = Modifier
                                     .width(130.dp)
                                     .clickable {
-                                        viewModel.selectAlbum(song.album)
-                                        onTabSelect(Tab.Library)
+                                        viewModel.showAlbumDetail(song.album)
                                     }
                             ) {
                                 AsyncImage(
@@ -598,7 +623,7 @@ fun DashboardScreen(
         item {
             Column {
                 Text(
-                    text = "Top Artists",
+                    text = Loc.t("top_artists"),
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
@@ -617,8 +642,7 @@ fun DashboardScreen(
                                     .clip(RoundedCornerShape(30.dp))
                                     .background(CosmicSurfaceVariant)
                                     .clickable {
-                                        viewModel.selectArtist(song.artist)
-                                        onTabSelect(Tab.Library)
+                                        viewModel.showArtistDetail(song.artist)
                                     }
                                     .padding(horizontal = 16.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -665,14 +689,14 @@ fun SmartMixesScreen(
     ) {
         Spacer(modifier = Modifier.height(16.dp))
         Text(
-            text = "AI Smart Mixes",
+            text = Loc.t("smart_mixes"),
             fontSize = 26.sp,
             fontWeight = FontWeight.Bold,
             color = Color.White,
             modifier = Modifier.padding(bottom = 4.dp)
         )
         Text(
-            text = "Your custom themes crafted intelligently by the model",
+            text = Loc.t("smart_mixes_desc_detail"),
             fontSize = 13.sp,
             color = Color.LightGray,
             modifier = Modifier.padding(bottom = 20.dp)
@@ -689,12 +713,12 @@ fun SmartMixesScreen(
                     Icon(Icons.Outlined.AutoAwesome, null, modifier = Modifier.size(60.dp), tint = Color.Gray)
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        "No Smart Mixes created yet.",
+                        Loc.t("no_mixes_yet"),
                         color = Color.LightGray,
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        "Head to the dashboard to compile your first custom track blend!",
+                        Loc.t("head_to_dashboard"),
                         color = Color.Gray,
                         fontSize = 12.sp,
                         textAlign = TextAlign.Center,
@@ -727,7 +751,7 @@ fun SmartMixesScreen(
                                         color = Color.White
                                     )
                                     Text(
-                                        text = "Prompt: \"${mix.prompt}\"",
+                                        text = "${Loc.t("prompt")}: \"${mix.prompt}\"",
                                         fontSize = 11.sp,
                                         color = MintSecondary,
                                         maxLines = 1,
@@ -769,6 +793,9 @@ fun LibraryScreen(
     val searchQuery by viewModel.searchQuery.collectAsState()
     val selectedAlbum by viewModel.selectedAlbum.collectAsState()
     val selectedArtist by viewModel.selectedArtist.collectAsState()
+
+    val remoteSongs by viewModel.remoteSearchSongs.collectAsState()
+    val isRemoteSearching by viewModel.isRemoteSearching.collectAsState()
 
     var activeTab by remember { mutableStateOf(0) } // 0 = Songs, 1 = Albums, 2 = Artists, 3 = Favorites
 
@@ -832,7 +859,7 @@ fun LibraryScreen(
                     },
                     contentPadding = PaddingValues(0.dp)
                 ) {
-                    Text("Clear Filter", color = MintSecondary, fontSize = 12.sp)
+                    Text(Loc.t("clear_filter"), color = MintSecondary, fontSize = 12.sp)
                 }
             }
         }
@@ -844,7 +871,7 @@ fun LibraryScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 8.dp)
                 .testTag("library_search_input"),
-            placeholder = { Text("Search songs, artists, albums...") },
+            placeholder = { Text(Loc.t("search_placeholder")) },
             leadingIcon = { Icon(Icons.Filled.Search, null, tint = Color.LightGray) },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
@@ -867,11 +894,11 @@ fun LibraryScreen(
             edgePadding = 20.dp,
             divider = {}
         ) {
-            listOf("ALL SONGS", "ALBUMS", "ARTISTS", "FAVORITES").forEachIndexed { index, name ->
+            listOf(Loc.t("all_songs"), Loc.t("albums"), Loc.t("artists"), Loc.t("favorites")).forEachIndexed { index, name ->
                 Tab(
                     selected = activeTab == index,
                     onClick = { activeTab = index },
-                    text = { Text(name, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                    text = { Text(name.uppercase(), fontSize = 13.sp, fontWeight = FontWeight.Bold) }
                 )
             }
         }
@@ -883,28 +910,112 @@ fun LibraryScreen(
         ) {
             when (activeTab) {
                 0, 3 -> { // All Songs / Favorites
-                    if (filteredSongs.isEmpty()) {
+                    if (filteredSongs.isEmpty() && remoteSongs.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("No tracks found.", color = Color.Gray)
+                            Text(Loc.t("no_tracks"), color = Color.Gray)
                         }
                     } else {
                         LazyColumn(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxSize().testTag("songs_list")
                         ) {
-                            items(filteredSongs) { song ->
-                                SongRow(
-                                    song = song,
-                                    isFavorite = favorites.contains(song.id),
-                                    onPlay = {
-                                        viewModel.setPlayQueue(filteredSongs)
-                                        viewModel.playSong(song)
-                                    },
-                                    onFavoriteToggle = {
-                                        viewModel.playSong(song) // set active or trigger
-                                        viewModel.toggleFavorite()
+                            if (filteredSongs.isNotEmpty()) {
+                                item {
+                                    Text(
+                                        text = Loc.t("cached_tracks").uppercase(),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MintSecondary,
+                                        modifier = Modifier.padding(vertical = 8.dp)
+                                    )
+                                }
+                                items(filteredSongs) { song ->
+                                    SongRow(
+                                        song = song,
+                                        isFavorite = favorites.contains(song.id),
+                                        onPlay = {
+                                            viewModel.setPlayQueue(filteredSongs)
+                                            viewModel.playSong(song)
+                                        },
+                                        onFavoriteToggle = {
+                                            viewModel.playSong(song)
+                                            viewModel.toggleFavorite()
+                                        }
+                                    )
+                                }
+                            }
+
+                            if (searchQuery.isNotBlank()) {
+                                item {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = Loc.t("subsonic_remote_matches").uppercase(),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = IndigoPrimary
+                                        )
+                                        if (isRemoteSearching) {
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp, color = IndigoPrimary)
+                                        }
                                     }
-                                )
+                                }
+
+                                if (remoteSongs.isEmpty() && !isRemoteSearching) {
+                                    item {
+                                        Text(
+                                            text = Loc.t("no_remote_results"),
+                                            fontSize = 12.sp,
+                                            color = Color.Gray,
+                                            modifier = Modifier.padding(vertical = 4.dp)
+                                        )
+                                    }
+                                } else {
+                                    items(remoteSongs) { remoteSong ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(CosmicSurfaceVariant.copy(alpha = 0.4f))
+                                                .clickable {
+                                                    viewModel.playRemoteSong(remoteSong)
+                                                }
+                                                .padding(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(IndigoPrimary.copy(alpha = 0.3f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(Icons.Filled.CloudDownload, "Remote", tint = IndigoPrimary, modifier = Modifier.size(24.dp))
+                                            }
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    remoteSong.title,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = Color.White,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    "${remoteSong.artist ?: "Unknown"} • ${remoteSong.album ?: "Unknown"}",
+                                                    fontSize = 11.sp,
+                                                    color = Color.LightGray,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -912,7 +1023,7 @@ fun LibraryScreen(
                 1 -> { // Albums Grid
                     if (uniqueAlbums.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("No albums synced yet.", color = Color.Gray)
+                            Text(Loc.t("no_albums"), color = Color.Gray)
                         }
                     } else {
                         LazyColumn(
@@ -931,8 +1042,7 @@ fun LibraryScreen(
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .clickable {
-                                                    viewModel.selectAlbum(albumSong.album)
-                                                    activeTab = 0
+                                                    viewModel.showAlbumDetail(albumSong.album)
                                                 }
                                         ) {
                                             AsyncImage(
@@ -973,7 +1083,7 @@ fun LibraryScreen(
                 2 -> { // Artists Scroller
                     if (uniqueArtists.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("No artists synced yet.", color = Color.Gray)
+                            Text(Loc.t("no_artists"), color = Color.Gray)
                         }
                     } else {
                         LazyColumn(
@@ -987,8 +1097,7 @@ fun LibraryScreen(
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(CosmicSurface)
                                         .clickable {
-                                            viewModel.selectArtist(artistSong.artist)
-                                            activeTab = 0
+                                            viewModel.showArtistDetail(artistSong.artist)
                                         }
                                         .padding(12.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -1949,4 +2058,338 @@ private fun formatDuration(sec: Int): String {
     val m = sec / 60
     val s = sec % 60
     return "%02d:%02d".format(m, s)
+}
+
+@Composable
+fun ArtistDetailOverlay(
+    viewModel: MusicPlayerViewModel,
+    artistName: String,
+    onDismiss: () -> Unit
+) {
+    val songs by viewModel.songsState.collectAsState()
+    val artistSongs = remember(songs, artistName) {
+        songs.filter { it.artist.equals(artistName, ignoreCase = true) }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.8f))
+            .clickable(onClick = onDismiss),
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.85f)
+                .clickable(enabled = false, onClick = {}) // prevent dismiss on card tap
+                .border(BorderStroke(1.dp, Color.Gray.copy(alpha = 0.3f)), RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)),
+            colors = CardDefaults.cardColors(containerColor = CosmicSurface),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = artistName,
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "${artistSongs.size} ${Loc.t("all_songs").lowercase()}",
+                            fontSize = 13.sp,
+                            color = MintSecondary
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.LightGray)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Bio section
+                Text(
+                    text = "BIOGRAPHY / BIO",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.Gray,
+                    letterSpacing = 1.sp
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "This artist is a renowned voice on your Subsonic stream. kumaFlow AI maps this artist under highly relevant smart tags, letting listeners fully enjoy high fidelity lossless playbacks on dynamic queues.",
+                    fontSize = 13.sp,
+                    color = Color.LightGray,
+                    textAlign = TextAlign.Justify,
+                    modifier = Modifier.padding(bottom = 16.dp)
+                )
+
+                Button(
+                    onClick = {
+                        if (artistSongs.isNotEmpty()) {
+                            viewModel.setPlayQueue(artistSongs)
+                            viewModel.playSong(artistSongs.first())
+                            onDismiss()
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = IndigoPrimary),
+                    shape = RoundedCornerShape(12.dp),
+                    enabled = artistSongs.isNotEmpty()
+                ) {
+                    Icon(Icons.Filled.PlayArrow, null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(Loc.t("play_all"), fontWeight = FontWeight.Bold)
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    text = Loc.t("all_songs").uppercase(),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.Gray,
+                    letterSpacing = 1.sp,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+
+                if (artistSongs.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("No songs found for this artist.", color = Color.Gray)
+                    }
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(artistSongs) { song ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(CosmicSurfaceVariant.copy(alpha = 0.4f))
+                                    .clickable {
+                                        viewModel.setPlayQueue(artistSongs)
+                                        viewModel.playSong(song)
+                                        onDismiss()
+                                    }
+                                    .padding(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AsyncImage(
+                                    model = song.coverArtUrl,
+                                    contentDescription = song.title,
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(8.dp)),
+                                    contentScale = ContentScale.Crop
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        song.title,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White
+                                    )
+                                    Text(
+                                        song.album,
+                                        fontSize = 11.sp,
+                                        color = Color.LightGray
+                                    )
+                                }
+                                Icon(Icons.Filled.PlayCircle, null, tint = MintSecondary, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AlbumDetailOverlay(
+    viewModel: MusicPlayerViewModel,
+    albumName: String,
+    onDismiss: () -> Unit
+) {
+    val songs by viewModel.songsState.collectAsState()
+    val albumSongs = remember(songs, albumName) {
+        songs.filter { it.album.equals(albumName, ignoreCase = true) }
+    }
+    val albumArtist = remember(albumSongs) {
+        albumSongs.firstOrNull()?.artist ?: "Unknown Artist"
+    }
+    val coverArtUrl = remember(albumSongs) {
+        albumSongs.firstOrNull()?.coverArtUrl
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.8f))
+            .clickable(onClick = onDismiss),
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.85f)
+                .clickable(enabled = false, onClick = {})
+                .border(BorderStroke(1.dp, Color.Gray.copy(alpha = 0.3f)), RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)),
+            colors = CardDefaults.cardColors(containerColor = CosmicSurface),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AsyncImage(
+                            model = coverArtUrl,
+                            contentDescription = albumName,
+                            modifier = Modifier
+                                .size(80.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(CosmicSurfaceVariant),
+                            contentScale = ContentScale.Crop
+                        )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column {
+                            Text(
+                                text = albumName,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = albumArtist,
+                                fontSize = 14.sp,
+                                color = Color.LightGray
+                            )
+                            Text(
+                                text = "${albumSongs.size} ${Loc.t("all_songs").lowercase()}",
+                                fontSize = 12.sp,
+                                color = MintSecondary
+                            )
+                        }
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.LightGray)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Button(
+                    onClick = {
+                        if (albumSongs.isNotEmpty()) {
+                            viewModel.setPlayQueue(albumSongs)
+                            viewModel.playSong(albumSongs.first())
+                            onDismiss()
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = IndigoPrimary),
+                    shape = RoundedCornerShape(12.dp),
+                    enabled = albumSongs.isNotEmpty()
+                ) {
+                    Icon(Icons.Filled.PlayArrow, null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(Loc.t("play_all"), fontWeight = FontWeight.Bold)
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    text = Loc.t("all_songs").uppercase(),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.Gray,
+                    letterSpacing = 1.sp,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+
+                if (albumSongs.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("No songs found for this album.", color = Color.Gray)
+                    }
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        itemsIndexed(albumSongs) { index, song ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(CosmicSurfaceVariant.copy(alpha = 0.4f))
+                                    .clickable {
+                                        viewModel.setPlayQueue(albumSongs)
+                                        viewModel.playSong(song)
+                                        onDismiss()
+                                    }
+                                    .padding(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .background(MintSecondary.copy(alpha = 0.1f), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "${index + 1}",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MintSecondary
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        song.title,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White
+                                    )
+                                    Text(
+                                        song.artist,
+                                        fontSize = 11.sp,
+                                        color = Color.LightGray
+                                    )
+                                }
+                                Icon(Icons.Filled.PlayCircle, null, tint = MintSecondary, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
